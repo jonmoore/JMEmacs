@@ -236,6 +236,11 @@ to `custom-file'."
       query-replace-highlight t
       search-highlight t)
 
+;; Profile from the shell Emacs was started in (dotfiles' bash `profile'):
+;; mode-line badge, frame title, and per-profile server and desktop.
+(require 'jm-profile)
+(jm-profile-setup)
+
 (cond
  (system-win32-p
   (set-face-attribute 'default nil     :family "Consolas"    :height 120)
@@ -671,10 +676,11 @@ elsewhere, `system-name'."
 
 (use-package desktop                    ; built-in
   :config
-  ;; One desktop per computer
+  ;; One desktop per computer, and per profile with an Emacs of its own
   (let* ((computername (jm-computer-name))
          (local-desktop-dir
-          (string-as-unibyte (concat "~/.emacs.d/" computername ))))
+          (jm-profile-desktop-dir
+           (string-as-unibyte (concat "~/.emacs.d/" computername )))))
     (unless (file-exists-p local-desktop-dir)
       (mkdir local-desktop-dir))
     (setq desktop-lazy-verbose nil

@@ -60,6 +60,31 @@
 (ert-deftest jm-org-wp-link-registered ()
   (should (eq (org-link-get-parameter "wp" :follow) #'org-wp-follow)))
 
+;;;; jm-profile
+
+(require 'jm-profile)
+
+(ert-deftest jm-profile-from-environment ()
+  (let ((process-environment
+         (append '("JM_PROFILE=work" "JM_PROFILE_COLOR=#076678"
+                   "EMACS_SOCKET_NAME=server-work")
+                 process-environment)))
+    (should (equal (jm-profile) "work"))
+    (should (equal (string-trim (jm-profile-badge)) "work"))
+    (should (equal (plist-get (get-text-property 0 'face (jm-profile-badge)) :background)
+                   "#076678"))
+    (should (equal (jm-profile-desktop-dir "~/.emacs.d/mac.local")
+                   "~/.emacs.d/mac.local-server-work"))))
+
+(ert-deftest jm-profile-none ()
+  (let ((process-environment
+         (append '("JM_PROFILE" "EMACS_SOCKET_NAME") process-environment)))
+    (should-not (jm-profile))
+    (should (equal (string-trim (jm-profile-badge)) "no profile"))
+    (should (equal (jm-profile-desktop-dir "~/.emacs.d/mac.local")
+                   "~/.emacs.d/mac.local"))
+    (should-error (jm-profile--require-for-claude) :type 'user-error)))
+
 ;;;; update-personal-autoloads
 
 (require 'update-personal-autoloads)
