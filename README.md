@@ -53,6 +53,10 @@ check what is present, run:
     (add-to-list 'exec-path dir)
     (setenv "PATH" (concat dir path-separator (getenv "PATH")))))
 
+;; Without the dotfiles' shell profiles (JM_PROFILE unset), let agent-shell
+;; start Claude Code anyway.  See lisp/jm-profile.el.
+;; (setq jm-profile-require-for-claude nil)
+
 ;; Load the shared config from the git checkout.  If it signals an error,
 ;; write the error and a backtrace to ~/.emacs.d/init-error.log before
 ;; Emacs reports it, so it can be inspected outside Emacs.

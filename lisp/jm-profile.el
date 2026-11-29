@@ -18,11 +18,21 @@
 ;; - when EMACS_SOCKET_NAME is set, a server of that name (for
 ;;   emacsclient from the same profile) and a desktop file of its own,
 ;;   so a personal and a work Emacs can run side by side;
-;; - agent-shell refuses to start Claude Code without a profile.
+;; - agent-shell refuses to start Claude Code without a profile, unless
+;;   `jm-profile-require-for-claude' is nil.  A machine that doesn't use the
+;;   dotfiles' profiles sets it to nil in its init.el, before loading
+;;   emacs.el.
 
 ;;; Code:
 
 (defvar server-name)
+
+(defvar jm-profile-require-for-claude t
+  "Non-nil means agent-shell refuses to start Claude Code without a profile.
+The profile picks the Claude Code account (CLAUDE_CONFIG_DIR), so this
+stops an Emacs started outside a profile, e.g. from the Dock, using the
+wrong one.  Set it to nil, before loading emacs.el, on a machine that
+doesn't use the dotfiles' profiles.")
 
 (defun jm-profile ()
   "Return the active profile's name, or nil when there is none."
@@ -50,8 +60,9 @@ in which case DIR with the socket name appended."
       dir)))
 
 (defun jm-profile--require-for-claude (&rest _)
-  "Signal an error unless a profile is active."
-  (unless (jm-profile)
+  "Signal an error unless a profile is active or none is required.
+See `jm-profile-require-for-claude'."
+  (when (and jm-profile-require-for-claude (not (jm-profile)))
     (user-error "No profile: start Emacs from a shell after `profile NAME'")))
 
 (defun jm-profile-setup ()
