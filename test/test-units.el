@@ -84,7 +84,10 @@
     (should (equal (string-trim (jm-profile-badge)) "no profile"))
     (should (equal (jm-profile-desktop-dir "~/.emacs.d/mac.local")
                    "~/.emacs.d/mac.local"))
-    (should-error (jm-profile--require-for-claude) :type 'user-error)))
+    (should-error (jm-profile--require-for-claude) :type 'user-error)
+    ;; A machine without profiles can turn the refusal off.
+    (let ((jm-profile-require-for-claude nil))
+      (should-not (jm-profile--require-for-claude)))))
 
 ;;;; buffer-helpers
 
@@ -153,6 +156,48 @@ their widths and the frame gets back its width."
                                         (funcall set-width frame width pretend pixelwise)
                                         (redisplay t))))))
       (jm-test--add-and-remove-window-on-the-right))))
+
+(defun jm-test--add-window-when-frame-grows-by (fraction)
+  "Add a window on the right while the window manager lets the frame grow
+by only FRACTION of the width asked for.  Return (WIDTHS-BEFORE
+WIDTHS-AFTER WIDTH-ASKED GAINED).
+The frame's width is simulated: a batch frame snaps back to the
+terminal's width whenever events are processed."
+  (delete-other-windows)
+  (let* ((frame-width (frame-pixel-width))
+         (simulated frame-width)
+         (buffer-helpers-frame-resize-timeout 0.3))
+    (unwind-protect
+        (progn
+          (split-window-right 30)
+          (let* ((before (jm-test--window-widths))
+                 (asked (car (last before))))
+            (cl-letf (((symbol-function 'set-frame-width)
+                       (lambda (_frame width &optional _pretend _pixelwise)
+                         (setq simulated
+                               (+ frame-width (round (* fraction (- width frame-width)))))))
+                      ((symbol-function 'frame-pixel-width)
+                       (lambda (&optional _frame) simulated)))
+              (add-window-on-the-right)
+              (jm-test--wait-for
+               (lambda () (not (window-preserved-size (frame-first-window) t)))))
+            (should-not (window-preserved-size (frame-first-window) t))
+            (list before (jm-test--window-widths) asked (- simulated frame-width))))
+      (delete-other-windows))))
+
+(ert-deftest jm-buffer-helpers-window-on-the-right-refused ()
+  "When the frame doesn't widen, no window is added and none is squeezed."
+  (pcase-let ((`(,before ,after . ,_) (jm-test--add-window-when-frame-grows-by 0)))
+    (should (equal after before))))
+
+(ert-deftest jm-buffer-helpers-window-on-the-right-partial ()
+  "When the frame widens by less than asked, the new window gets what it gained."
+  (pcase-let ((`(,before ,after ,asked ,gained)
+               (jm-test--add-window-when-frame-grows-by 0.5)))
+    (should (< 0 gained asked))
+    (should (= (length after) 3))
+    (should (= (car after) (car before)))
+    (should (= (car (last after)) gained))))
 
 ;;;; ediff-helpers
 

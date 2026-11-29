@@ -10,7 +10,9 @@
 ;;   the frame by its width, again leaving the other windows' widths as they
 ;;   were.
 ;; - This works on macOS as well as under WSLg, where the frame resizes
-;;   asynchronously.
+;;   asynchronously.  If the frame grows by less than asked, the new window
+;;   gets only the width gained, and none if the frame didn't widen, so the
+;;   existing windows are never squeezed.
 ;;
 ;; Buffers that `previous-buffer' and `next-buffer' skip
 ;; - emacs.el sets `switch-to-prev-buffer-skip' to
@@ -246,17 +248,24 @@ frame, leaving the other windows at their original sizes."
 ;;;###autoload
 (defun add-window-on-the-right ()
   "Add a new window on the right of the selected frame, with the same width
-as the current right-most window, widening the frame to make room."
+as the current right-most window, widening the frame to make room.
+If the frame grows by less than that, the new window gets only the width
+gained; if it grows by less than two columns, as when the window manager
+refuses or reverts the resize, no window is added."
   (interactive)
   (let* ((rightmost (buffer-helpers--rightmost-window))
-         (width     (window-pixel-width rightmost)))
+         (width     (window-pixel-width rightmost))
+         (before    (frame-pixel-width)))
     (buffer-windows--preserve-other-widths rightmost t)
     (buffer-helpers--set-frame-width-then
-     (+ (frame-pixel-width) width)
+     (+ before width)
      (lambda ()
        (when (window-live-p rightmost)
-         (let ((window-combination-resize nil))
-           (split-window rightmost (- width) 'right t))
+         (let ((gained (- (frame-pixel-width) before)))
+           (if (< gained (* 2 (frame-char-width)))
+               (message "The frame didn't widen, so no window was added")
+             (let ((window-combination-resize nil))
+               (split-window rightmost (- (min gained width)) 'right t))))
          (buffer-windows--preserve-other-widths rightmost nil))))))
 
 ;;;; Buffers that previous-buffer and next-buffer skip
