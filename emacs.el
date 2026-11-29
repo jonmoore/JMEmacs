@@ -365,8 +365,13 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
            (t nil))))
   ;; match jinx-languages; enchant has no dictionary for the C.UTF-8 locale
   (ispell-dictionary "en_US")
-  ;; share jinx's backend and personal dictionary (~/.config/enchant/en_US.dic)
-  (ispell-program-name "enchant-2")
+  ;; share jinx's backend and personal dictionary (~/.config/enchant/en_US.dic),
+  ;; else ispell's own choice, e.g. on Windows, where jinx isn't used
+  (ispell-program-name
+   (if (executable-find "enchant-2")
+       "enchant-2"
+     (or (executable-find "aspell") (executable-find "ispell")
+         (executable-find "hunspell") "ispell")))
   ;; jit lock has had various issues with leaking idle timers and causing lags
   (jit-lock-chunk-size 1024)
   (jit-lock-defer-time 0)
@@ -569,8 +574,13 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
 
 (use-package cape
   :custom
-  ;; complete from the system word list and the enchant personal dictionary
-  (cape-dict-file '("/usr/share/dict/words" "~/.config/enchant/en_US.dic")))
+  ;; complete from the system word list and the enchant personal dictionary.
+  ;; Only those that exist: grep's message for a missing file would otherwise
+  ;; be offered as a completion.
+  (cape-dict-file
+   (lambda ()
+     (seq-filter #'file-exists-p
+                 '("/usr/share/dict/words" "~/.config/enchant/en_US.dic")))))
 
 (defun my-c-mode-common-hook-fn ()
 
@@ -1023,6 +1033,10 @@ clean buffer we delay checking for longer."
 (use-package jq-mode)                   ; edit jq scripts
 
 (use-package jinx                       ; spell-checker
+  :custom
+  ;; The default follows the locale, and enchant has no dictionary for WSL's
+  ;; C.UTF-8.  `ispell-dictionary' matches this.
+  (jinx-languages "en_US")
   :init
   (defun jinx-check-dependencies ()
     "Check for Jinx build dependencies and warn about missing items."
