@@ -758,7 +758,11 @@ elsewhere, `system-name'."
         ediff-diff-options "-w"
         ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
-        ))
+        )
+  ;; Version labels and comment handling: see lisp/ediff-helpers.el.
+  (require 'ediff-helpers)
+  (jm-ediff-version-labels-mode 1)
+  (jm-ediff-comments-mode 1))
 
 (use-package ebib)                      ; A BibTeX database manager.
 

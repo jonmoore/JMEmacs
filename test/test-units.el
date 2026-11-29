@@ -154,6 +154,113 @@ their widths and the frame gets back its width."
                                         (redisplay t))))))
       (jm-test--add-and-remove-window-on-the-right))))
 
+;;;; ediff-helpers
+
+(require 'ediff-helpers)
+
+(defun jm-test--c-buffer (name text)
+  "Return a new `c-mode' buffer NAME containing TEXT."
+  (with-current-buffer (generate-new-buffer name)
+    (insert text)
+    (c-mode)
+    (current-buffer)))
+
+(defun jm-test--comment-overlays (buffer)
+  "The text under BUFFER's comment overlays."
+  (with-current-buffer buffer
+    (mapcar (lambda (o) (buffer-substring-no-properties (overlay-start o) (overlay-end o)))
+            (seq-filter (lambda (o) (overlay-get o 'jm-ediff-comment))
+                        (overlays-in (point-min) (point-max))))))
+
+(ert-deftest jm-ediff-code-text ()
+  "Comments are found by the buffer's syntax, even starting mid-comment."
+  (with-current-buffer (jm-test--c-buffer "t.c" "int a; /* one\n two */ int b; // three\n\"/* no */\";\n")
+    (unwind-protect
+        (progn
+          (should (equal (jm-ediff--code-text (point-min) (point-max))
+                         "inta;intb;\"/*no*/\";"))
+          (should (equal (jm-ediff--comment-ranges 12 38) '((12 . 22) (30 . 38)))))
+      (kill-buffer))))
+
+(ert-deftest jm-ediff-session ()
+  "A session labels its buffers, plays comments down, skips comment-only
+differences, and compares comment-free copies; quitting undoes it all."
+  (let ((ediff-window-setup-function #'ediff-setup-windows-plain)
+        (jm-ediff-version-labels-mode t)
+        (jm-ediff-comments-mode t)
+        (a (jm-test--c-buffer "a.c" "int x = 1; /* old */\n\nint y = 2;\n\nint z = 3;\n"))
+        (b (jm-test--c-buffer "b.c" "int x = 1; /* new */\n\nint y = 5;\n\nint z = 3; // added\n")))
+    (jm-ediff-comments-mode 1)
+    (jm-ediff-version-labels-mode 1)
+    (unwind-protect
+        (cl-letf (((symbol-function 'y-or-n-p) #'ignore)
+                  ((symbol-function 'yes-or-no-p) #'ignore))
+          (with-current-buffer (ediff-buffers a b)
+            (should (equal (with-current-buffer a (format "%s" header-line-format)) " A: a.c"))
+            (should (equal (get-text-property 1 'face (buffer-local-value 'header-line-format b))
+                           '(:inherit ediff-current-diff-B :weight bold :height 1.1)))
+            (should (equal (jm-test--comment-overlays a) '("/* old */")))
+            (should (equal (mapcar #'jm-ediff--comments-only-p '(0 1 2)) '(t nil t)))
+            (ediff-next-difference)
+            (should (= ediff-current-difference 1))
+            (ediff-update-diffs)
+            (should (equal (jm-test--comment-overlays a) '("/* old */")))
+            ;; #c turns it off for this session.
+            (jm-ediff-toggle-comments)
+            (should-not (jm-test--comment-overlays a))
+            (ediff-next-difference)
+            (should (= ediff-current-difference 2))
+            (jm-ediff-toggle-comments)
+            ;; #C compares comment-free copies in a second session.
+            (let ((ctl (current-buffer)))
+              (jm-ediff-without-comments)
+              (let* ((ctl2 (seq-find (lambda (c) (not (eq c ctl))) ediff-session-registry))
+                     (copies (buffer-local-value 'jm-ediff--copies ctl2)))
+                (should (equal (mapcar #'buffer-name copies)
+                               '("[no comments] a.c" "[no comments] b.c")))
+                (should (equal (with-current-buffer (car copies) (buffer-string))
+                               "int x = 1;\nint y = 2;\nint z = 3;\n"))
+                (should (buffer-local-value 'buffer-read-only (car copies)))
+                (with-current-buffer ctl2 (ediff-really-quit nil))
+                (should-not (seq-some #'buffer-live-p copies))
+                (should (buffer-live-p ctl))))
+            (ediff-really-quit nil))
+          (should-not (local-variable-p 'header-line-format a))
+          (should-not (jm-test--comment-overlays b)))
+      (jm-ediff-comments-mode -1)
+      (jm-ediff-version-labels-mode -1)
+      (mapc #'kill-buffer (list a b)))))
+
+(ert-deftest jm-ediff-version-labels ()
+  "Labels name the working tree, a committed revision, or the buffer."
+  (let* ((dir (file-name-as-directory (make-temp-file "jm-ediff-" t)))
+         (default-directory dir)
+         (file (expand-file-name "src/foo.c" dir)))
+    (unwind-protect
+        (progn
+          (make-directory (file-name-directory file))
+          (with-temp-file file (insert "int x;\n"))
+          (dolist (args '(("init" "-q") ("add" ".")
+                          ("-c" "user.name=t" "-c" "user.email=t@t" "commit" "-q" "-m" "Fix rounding")))
+            (apply #'call-process "git" nil nil nil args))
+          (let ((hash (car (process-lines "git" "log" "-1" "--format=%h")))
+                (visiting (find-file-noselect file)))
+            (unwind-protect
+                (progn
+                  (should (equal (jm-ediff-version-label visiting)
+                                 "WORKING TREE (uncommitted) · src/foo.c"))
+                  (with-current-buffer (get-buffer-create (format "foo.c.~%s~" hash))
+                    (setq default-directory (file-name-directory file))
+                    (should (equal (jm-ediff-version-label (current-buffer))
+                                   (format "%s Fix rounding · src/foo.c" hash)))
+                    (kill-buffer))
+                  (with-temp-buffer
+                    (rename-buffer "scratch-copy" t)
+                    (should (equal (jm-ediff-version-label (current-buffer))
+                                   (buffer-name)))))
+              (kill-buffer visiting))))
+      (delete-directory dir t))))
+
 ;;;; update-personal-autoloads
 
 (require 'update-personal-autoloads)
