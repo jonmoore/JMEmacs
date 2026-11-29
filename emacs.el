@@ -301,6 +301,9 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   :init
   (load-theme 'word-perfect t t)
   (enable-theme 'word-perfect)
+  ;; Calm diff colours on top: see lisp/jm-calm-diff-theme.el.
+  (add-to-list 'custom-theme-load-path (expand-file-name "lisp" personal-emacs-root))
+  (load-theme 'jm-calm-diff t)
   (setq
    ;; set to avoid writing back to ~
    custom-file (expand-file-name "emacs-custom.el" personal-emacs-root))

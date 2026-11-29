@@ -261,6 +261,27 @@ differences, and compares comment-free copies; quitting undoes it all."
               (kill-buffer visiting))))
       (delete-directory dir t))))
 
+;;;; jm-calm-diff-theme
+
+(ert-deftest jm-calm-diff-theme ()
+  "The theme tints changed lines, refines more strongly, and disables cleanly."
+  (require 'diff-mode)
+  (require 'ediff)
+  (let ((custom-theme-load-path (cons (expand-file-name "lisp" jm-test-root)
+                                      custom-theme-load-path)))
+    (load-theme 'jm-calm-diff t)
+    (unwind-protect
+        (progn
+          (should (equal (face-attribute 'diff-added :background nil t) "#0d3a7a"))
+          (should (eq (face-attribute 'diff-added :foreground nil t) 'unspecified))
+          (should (equal (face-attribute 'diff-refine-removed :background nil t) "#6e2c8f"))
+          (should (equal (face-attribute 'diff-indicator-added :foreground nil t) "#7fdcc0"))
+          (should (equal (face-attribute 'ediff-current-diff-C :background nil t) "#334a7a"))
+          (should (equal (face-attribute 'ediff-odd-diff-A :background nil t) "#101086"))
+          (should (eq (face-attribute 'diff-file-header :weight nil t) 'bold)))
+      (disable-theme 'jm-calm-diff))
+    (should-not (equal (face-attribute 'diff-added :background nil t) "#0d3a7a"))))
+
 ;;;; update-personal-autoloads
 
 (require 'update-personal-autoloads)
