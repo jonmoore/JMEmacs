@@ -1,10 +1,12 @@
-;;; compare-upstream.el --- Ediff local JMEmacs against upstream -*- lexical-binding: t; -*-
+;;; compare-upstream.el --- Diff local JMEmacs against upstream -*- lexical-binding: t; -*-
 
 ;;; Code:
 
+(require 'ztree-diff)
+
 ;;;###autoload
 (defun jm-compare-upstream ()
-  "Download upstream JMEmacs and run `ediff-directories' against the local copy"
+  "Download upstream JMEmacs and run `ztree-diff' against the local copy"
   (interactive)
   (let* ((lisp-dir (file-name-directory (locate-library "compare-upstream")))
          (local-dir (file-name-directory (directory-file-name lisp-dir)))
@@ -12,7 +14,7 @@
          (upstream-dir (string-trim (shell-command-to-string script))))
     (if (and (not (string-empty-p upstream-dir))
              (file-directory-p upstream-dir))
-        (ediff-directories local-dir upstream-dir "")
+        (ztree-diff local-dir upstream-dir)
       (user-error "compare.sh failed : %s" upstream-dir))))
 
 (provide 'compare-upstream)
