@@ -1,5 +1,29 @@
-;; -*- lexical-binding: nil -*-
-;;; Helpers for working with buffers, files and windows
+;;; buffer-helpers.el --- Helpers for working with buffers, files and windows -*- lexical-binding: t -*-
+
+;;; Commentary:
+
+;; Adding and removing a window on the right
+;; - `add-window-on-the-right' widens the frame by the width of its right-most
+;;   window and fills the new space with a new window, so the existing windows
+;;   keep their widths.
+;; - `remove-window-on-the-right' deletes the right-most window and narrows
+;;   the frame by its width, again leaving the other windows' widths as they
+;;   were.
+;; - This works on macOS as well as under WSLg, where the frame resizes
+;;   asynchronously.
+;;
+;; Buffers that `previous-buffer' and `next-buffer' skip
+;; - emacs.el sets `switch-to-prev-buffer-skip' to
+;;   `buffer-helpers-skip-special-buffer-p': switching skips buffers whose
+;;   name contains *...*, except those whose major mode is in
+;;   `buffer-helpers-switchable-special-modes' (by default Ibuffer, the Magit
+;;   repository list and the Org agenda).
+
+;;; Code:
+
+(require 'seq)
+
+(defvar pulse-delay)
 
 ;;;###autoload
 (defun move-file-and-buffer (dir)
@@ -175,6 +199,32 @@ but WINDOW."
   (dolist (w (window-list (window-frame window) 'exclude-minibuf))
     (unless (eq w window) (window-preserve-size w t preserve))))
 
+(defvar buffer-helpers-frame-resize-timeout 1.0
+  "Seconds to wait for a frame to take a width it was asked to take.
+Under WSLg the frame resizes some time after `set-frame-width' returns.")
+
+(defun buffer-helpers--set-frame-width-then (width fn)
+  "Ask the selected frame to be WIDTH pixels wide, then call FN.
+FN is called once the frame has that width, which may be after this
+returns, or after `buffer-helpers-frame-resize-timeout' seconds if it
+never gets it."
+  (let ((frame (selected-frame))
+        (deadline (+ (float-time) buffer-helpers-frame-resize-timeout))
+        (timer nil))
+    (set-frame-width frame width nil t)
+    (if (= (frame-pixel-width frame) width)
+        (funcall fn)
+      (setq timer
+            (run-at-time
+             0.05 0.05
+             (lambda ()
+               (when (or (not (frame-live-p frame))
+                         (= (frame-pixel-width frame) width)
+                         (> (float-time) deadline))
+                 (cancel-timer timer)
+                 (when (frame-live-p frame)
+                   (with-selected-frame frame (funcall fn))))))))))
+
 ;;;###autoload
 (defun remove-window-on-the-right ()
   "Delete the window on the right of the selected frame and shrink the
@@ -187,8 +237,11 @@ frame, leaving the other windows at their original sizes."
     (delete-window rightmost)
     (let ((new-rightmost (car (window-at-side-list nil 'right))))
       (buffer-windows--preserve-other-widths new-rightmost t)
-      (set-frame-width nil (- (frame-pixel-width) width) nil t)
-      (buffer-windows--preserve-other-widths new-rightmost nil))))
+      (buffer-helpers--set-frame-width-then
+       (- (frame-pixel-width) width)
+       (lambda ()
+         (when (window-live-p new-rightmost)
+           (buffer-windows--preserve-other-widths new-rightmost nil)))))))
 
 ;;;###autoload
 (defun add-window-on-the-right ()
@@ -198,9 +251,33 @@ as the current right-most window, widening the frame to make room."
   (let* ((rightmost (buffer-helpers--rightmost-window))
          (width     (window-pixel-width rightmost)))
     (buffer-windows--preserve-other-widths rightmost t)
-    (set-frame-width nil (+ (frame-pixel-width) width) nil t)
-    (let ((window-combination-resize nil))
-      (split-window rightmost (- width) 'right t))
-    (buffer-windows--preserve-other-widths rightmost nil)))
+    (buffer-helpers--set-frame-width-then
+     (+ (frame-pixel-width) width)
+     (lambda ()
+       (when (window-live-p rightmost)
+         (let ((window-combination-resize nil))
+           (split-window rightmost (- width) 'right t))
+         (buffer-windows--preserve-other-widths rightmost nil))))))
+
+;;;; Buffers that previous-buffer and next-buffer skip
+
+(defcustom buffer-helpers-switchable-special-modes
+  '(ibuffer-mode magit-repolist-mode org-agenda-mode)
+  "Major modes of buffers named *...* that `previous-buffer' and
+`next-buffer' still switch to.  See `buffer-helpers-skip-special-buffer-p'."
+  :type '(repeat symbol)
+  :group 'windows)
+
+;;;###autoload
+(defun buffer-helpers-skip-special-buffer-p (_window buffer _bury-or-kill)
+  "Return non-nil if switching to the previous or next buffer should skip BUFFER.
+For `switch-to-prev-buffer-skip': skips buffers whose name contains
+*...*, unless their major mode is, or derives from, one of
+`buffer-helpers-switchable-special-modes'."
+  (and (string-match-p "\\*.*\\*" (buffer-name buffer))
+       (let ((mode (buffer-local-value 'major-mode buffer)))
+         (not (seq-some (lambda (m) (provided-mode-derived-p mode m))
+                        buffer-helpers-switchable-special-modes)))))
 
 (provide 'buffer-helpers)
+;;; buffer-helpers.el ends here

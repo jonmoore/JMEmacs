@@ -392,7 +392,7 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   (shell-command-prompt-show-cwd t)
   (show-trailing-whitespace nil)
   (suggest-key-bindings nil)
-  (switch-to-prev-buffer-skip-regexp "\\*.*\\*")
+  (switch-to-prev-buffer-skip #'buffer-helpers-skip-special-buffer-p)
   (tab-always-indent 'complete)
   (tab-bar-history-mode t)
   (tab-bar-show 0)

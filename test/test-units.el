@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'ert)
 
 (defvar jm-test-root
@@ -84,6 +85,74 @@
     (should (equal (jm-profile-desktop-dir "~/.emacs.d/mac.local")
                    "~/.emacs.d/mac.local"))
     (should-error (jm-profile--require-for-claude) :type 'user-error)))
+
+;;;; buffer-helpers
+
+(require 'buffer-helpers)
+
+(ert-deftest jm-buffer-helpers-skip-special-buffer-p ()
+  "Buffers named *...* are skipped unless their mode is switchable."
+  (let ((plain (get-buffer-create "plain"))
+        (special (get-buffer-create "*special*"))
+        (switchable (get-buffer-create "*switchable*"))
+        (buffer-helpers-switchable-special-modes '(text-mode)))
+    (unwind-protect
+        (progn
+          (with-current-buffer switchable (text-mode))
+          (should-not (buffer-helpers-skip-special-buffer-p nil plain nil))
+          (should (buffer-helpers-skip-special-buffer-p nil special nil))
+          (should-not (buffer-helpers-skip-special-buffer-p nil switchable nil))
+          ;; Modes derived from a switchable mode are switchable too.
+          (with-current-buffer switchable (org-mode))
+          (should (provided-mode-derived-p 'org-mode 'text-mode))
+          (should-not (buffer-helpers-skip-special-buffer-p nil switchable nil)))
+      (mapc #'kill-buffer (list plain special switchable)))))
+
+(defun jm-test--window-widths ()
+  "Pixel widths of the selected frame's windows, left to right."
+  (mapcar #'window-pixel-width (window-list nil 'nomini (frame-first-window))))
+
+(defun jm-test--add-and-remove-window-on-the-right ()
+  "Add then remove a window on the right; check the other windows keep
+their widths and the frame gets back its width."
+  (delete-other-windows)
+  (let ((frame-width (frame-pixel-width)))
+    (unwind-protect
+        (progn
+          (split-window-right 30)
+          (let ((before (jm-test--window-widths)))
+            (add-window-on-the-right)
+            (should (jm-test--wait-for (lambda () (= (length (window-list)) 3))))
+            (should (= (frame-pixel-width) (+ frame-width (car (last before)))))
+            (should (equal (butlast (jm-test--window-widths)) before))
+            (should (equal (car (last (jm-test--window-widths))) (car (last before))))
+            (remove-window-on-the-right)
+            (should (jm-test--wait-for (lambda () (= (frame-pixel-width) frame-width))))
+            (should (jm-test--wait-for
+                     (lambda () (not (window-preserved-size (frame-first-window) t)))))
+            (should (equal (jm-test--window-widths) before))))
+      (delete-other-windows)
+      (set-frame-width nil frame-width nil t))))
+
+(defun jm-test--wait-for (pred)
+  "Process events for up to 3 seconds until PRED returns non-nil."
+  (let ((deadline (+ (float-time) 3)))
+    (while (and (not (funcall pred)) (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    (funcall pred)))
+
+(ert-deftest jm-buffer-helpers-window-on-the-right ()
+  (jm-test--add-and-remove-window-on-the-right))
+
+(ert-deftest jm-buffer-helpers-window-on-the-right-async ()
+  "As under WSLg, where the frame takes its new width after a delay."
+  (let ((set-width (symbol-function 'set-frame-width)))
+    (cl-letf (((symbol-function 'set-frame-width)
+               (lambda (frame width &optional pretend pixelwise)
+                 (run-at-time 0.2 nil (lambda ()
+                                        (funcall set-width frame width pretend pixelwise)
+                                        (redisplay t))))))
+      (jm-test--add-and-remove-window-on-the-right))))
 
 ;;;; update-personal-autoloads
 
