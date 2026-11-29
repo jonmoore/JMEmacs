@@ -31,3 +31,27 @@ expansion if possible, else call `indent-for-tab-command'"
    ((try-completion-at-point))
    (t (indent-for-tab-command))
    ))
+
+;;;; File completion: dated names first
+
+(declare-function vertico-sort-history-length-alpha "vertico" (candidates))
+
+(defconst jm-vertico--dated-regexp "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}"
+  "Matches a name beginning YYYY-MM-DD.")
+
+;;;###autoload
+(defun jm-vertico-sort-dated-first (candidates)
+  "Sort CANDIDATES with names beginning YYYY-MM-DD first, newest date first.
+The remaining names follow in vertico's usual order: history, then
+length, then alphabetical (`vertico-sort-history-length-alpha').
+emacs.el sets this as vertico's sort function for file completion."
+  (let (dated others)
+    (dolist (c candidates)
+      (if (string-match-p jm-vertico--dated-regexp c)
+          (push c dated)
+        (push c others)))
+    (nconc (sort (nreverse dated)
+                 (lambda (a b) (string> (substring a 0 10) (substring b 0 10))))
+           (vertico-sort-history-length-alpha (nreverse others)))))
+
+(provide 'my-completion-helpers)

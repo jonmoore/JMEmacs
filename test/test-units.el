@@ -282,6 +282,20 @@ differences, and compares comment-free copies; quitting undoes it all."
       (disable-theme 'jm-calm-diff))
     (should-not (equal (face-attribute 'diff-added :background nil t) "#0d3a7a"))))
 
+;;;; wsl-helpers
+
+(require 'wsl-helpers)
+
+(ert-deftest jm-wsl-helpers-clean-clipboard-selection ()
+  "A selection keeps only the text before its first NUL."
+  (let ((clean (lambda (value)
+                 (wsl-helpers-clean-clipboard-selection (lambda (&rest _) value)
+                                                        'CLIPBOARD 'STRING))))
+    (should (equal (funcall clean "pasted\0\377junk") "pasted"))
+    (should (equal (funcall clean "plain") "plain"))
+    (should (equal (funcall clean "") ""))
+    (should-not (funcall clean nil))))
+
 ;;;; update-personal-autoloads
 
 (require 'update-personal-autoloads)

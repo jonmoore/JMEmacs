@@ -556,6 +556,7 @@ Other subscribers, such as agent-shell-attention, update first."
 
 ;;;; Label fix
 
+;;;###autoload
 (defun jm-agent-shell-hq-label-capture-stderr (orig &rest args)
   "Call ORIG with ARGS, sending its subprocesses' stderr to a separate buffer.
 Advice for `agent-shell-hq-label', whose command's warnings on stderr

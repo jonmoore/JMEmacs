@@ -600,6 +600,21 @@ starting; ruff exits when that happens, and auto-restart looped."
            (signal (car err) (cdr err))))
       (jm-test--kill-project dir))))
 
+;;;; Completion
+
+(ert-deftest jm-int-vertico-sort-dated-first ()
+  "File completion lists YYYY-MM-DD names first, newest first, then the
+rest in vertico's usual order."
+  (require 'vertico)
+  (should (member '(file (vertico-sort-function . jm-vertico-sort-dated-first))
+                  vertico-multiform-categories))
+  (let ((vertico--history-hash (make-hash-table :test #'equal)))
+    (should (equal (jm-vertico-sort-dated-first
+                    '("zeta.org" "2025-01-02-a.org" "b.org" "2026-11-29-x.org"
+                      "2025-01-02-b.org" "alpha.org"))
+                   '("2026-11-29-x.org" "2025-01-02-a.org" "2025-01-02-b.org"
+                     "b.org" "zeta.org" "alpha.org")))))
+
 ;;;; agent-shell helpers
 
 (ert-deftest jm-int-agent-shell-helpers ()

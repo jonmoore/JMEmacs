@@ -224,7 +224,10 @@ to `custom-file'."
 (when system-wsl-p
   ;; xdg-open falls through to mimeopen which opens HTML with Vim via text/plain inheritance
   (setq browse-url-browser-function 'browse-url-generic
-        browse-url-generic-program "wslview"))
+        browse-url-generic-program "wslview")
+  ;; Pastes from the Windows clipboard can carry stray bytes after a NUL:
+  ;; see lisp/wsl-helpers.el.
+  (advice-add 'gui-backend-get-selection :around #'wsl-helpers-clean-clipboard-selection))
 
 (setq backup-directory-alist
       (list
@@ -360,6 +363,10 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
                  (file-regular-p linux-words))
             linux-words)
            (t nil))))
+  ;; match jinx-languages; enchant has no dictionary for the C.UTF-8 locale
+  (ispell-dictionary "en_US")
+  ;; share jinx's backend and personal dictionary (~/.config/enchant/en_US.dic)
+  (ispell-program-name "enchant-2")
   ;; jit lock has had various issues with leaking idle timers and causing lags
   (jit-lock-chunk-size 1024)
   (jit-lock-defer-time 0)
@@ -395,10 +402,14 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   (shell-command-prompt-show-cwd t)
   (show-trailing-whitespace nil)
   (suggest-key-bindings nil)
+  ;; previous-buffer and next-buffer skip *special* buffers, except those in
+  ;; `buffer-helpers-switchable-special-modes'
   (switch-to-prev-buffer-skip #'buffer-helpers-skip-special-buffer-p)
   (tab-always-indent 'complete)
   (tab-bar-history-mode t)
   (tab-bar-show 0)
+  ;; cape-dict already completes from the system word list
+  (text-mode-ispell-word-completion nil)
   (view-read-only t)
   (visual-line-fringe-indicators '(left-curly-arrow nil))
   (window-combination-resize t)
@@ -420,6 +431,7 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
 ;;;==========
 
 (use-package adaptive-wrap              ; Choose wrap prefix automatically
+  ;; TODO: replace with the built-in (add-hook 'text-mode-hook #'visual-wrap-prefix-mode).
   )
 
 (use-package agent-shell                ; Integration of Claude Code etc. using agent context protocol
@@ -439,7 +451,7 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
 
   (setopt agent-shell-inhibit-system-sleep nil ; broken on some WSL2
           agent-shell-notice-filter-function #'jm-agent-shell-notice-filter
-          agent-shell-prefer-viewport-interaction t
+          agent-shell-prefer-viewport-interaction nil
           agent-shell-preferred-agent-config 'claude-code)
   (define-keymap :keymap agent-shell-mode-map
     "C-c C-o" #'jm-agent-shell-follow-link-at-point
@@ -447,8 +459,9 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   (define-keymap :keymap agent-shell-viewport-view-mode-map
     "C-c C-o" #'jm-agent-shell-follow-link-at-point
     "C-c o"   #'agent-shell-other-buffer)
-  ;; Wrap at fill-column, and keep completion previews from being left
-  ;; behind: see lisp/jm-agent-shell-helpers.el.
+  ;; Functions below are in lisp/jm-agent-shell-helpers.el.
+  ;; Wrap agent output at `fill-column'; C-c w toggles the fill for a wide
+  ;; window.  Tables re-render to the new width when the fill is toggled.
   (dolist (hook '(agent-shell-mode-hook
                   agent-shell-viewport-view-mode-hook
                   agent-shell-viewport-edit-mode-hook))
@@ -456,20 +469,20 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   (dolist (hook '(agent-shell-viewport-view-mode-hook
                   agent-shell-viewport-edit-mode-hook))
     (add-hook hook #'jm-agent-shell-viewport-hide-preview-on-mode-change))
-  (dolist (map (list agent-shell-mode-map
-                     agent-shell-viewport-view-mode-map
-                     agent-shell-viewport-edit-mode-map))
-    (keymap-set map "C-c w" #'visual-fill-column-mode)))
+  (keymap-set agent-shell-mode-map "C-c w" #'visual-fill-column-mode)
+  (keymap-set agent-shell-viewport-view-mode-map "C-c w" #'visual-fill-column-mode)
+  (keymap-set agent-shell-viewport-edit-mode-map "C-c w" #'visual-fill-column-mode))
 
 (use-package agent-shell-hq             ; dashboard and peek for agent-shell sessions
   ;; Not on MELPA.  The repo has no release tags, so track its default
   ;; branch rather than the :vc default of the latest release.
   :vc (:url "https://github.com/SreenivasVRao/agent-shell-hq" :rev :newest)
-  :config
-  ;; Extensions to the sidebar: see lisp/jm-agent-shell-hq.el.
-  (require 'jm-agent-shell-hq)
-  (advice-add 'agent-shell-hq-label :around #'jm-agent-shell-hq-label-capture-stderr)
-  (jm-agent-shell-hq-mode 1))
+  :init
+  ;; Extensions in lisp/jm-agent-shell-hq.el.  The package's autoloads may
+  ;; load agent-shell-hq-toggle rather than agent-shell-hq, so turn them on
+  ;; with it.
+  (with-eval-after-load 'agent-shell-hq-toggle (jm-agent-shell-hq-mode 1))
+  (advice-add 'agent-shell-hq-label :around #'jm-agent-shell-hq-label-capture-stderr))
 
 (use-package agent-shell-attention      ; track unread replies and permission prompts
   ;; jm-agent-shell-hq marks unread sessions using it.
@@ -555,7 +568,9 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
   (browse-kill-ring-highlight-inserted-item t))
 
 (use-package cape
-  )
+  :custom
+  ;; complete from the system word list and the enchant personal dictionary
+  (cape-dict-file '("/usr/share/dict/words" "~/.config/enchant/en_US.dic")))
 
 (defun my-c-mode-common-hook-fn ()
 
@@ -1027,7 +1042,11 @@ clean buffer we delay checking for longer."
   ;; suggested settings to show more completions
   (require 'vertico-multiform)
   (add-to-list 'vertico-multiform-categories
-               '(jinx grid (vertico-grid-annotate . 10) (vertico-count . 4))))
+               '(jinx grid (vertico-grid-annotate . 10) (vertico-count . 4)))
+  ;; skip table.el cells: the keymap on jinx's misspelling overlay overrides
+  ;; table-cell-map, so typing in a flagged word bypasses table.el and breaks
+  ;; the table
+  (add-to-list 'jinx-exclude-properties '(t table-cell)))
 
 (use-package jiralib                    ; Jira REST client, part of org-jira
   :ensure org-jira
@@ -1406,6 +1425,8 @@ PARAMS is a PublishDiagnosticsParams object (plist or hash-table)."
                   "C-c C-m" 'macrostep-expand))
 
 (use-package magit
+  :hook
+  (magit-diff-mode . visual-line-mode)
   :config
   (setq magit-define-global-key-bindings nil
         magit-git-environment (cons (format "HOME=%s" (getenv "HOME")) magit-git-environment)
@@ -1417,7 +1438,7 @@ PARAMS is a PublishDiagnosticsParams object (plist or hash-table)."
         magit-wip-before-change-mode nil)
   (setopt
    magit-diff-refine-hunk 'all
-   magit-diff-fontify-hunk 'all
+   magit-diff-fontify-hunk nil
    magit-diff-specify-hunk-foreground nil
    magit-diff-use-indicator-faces t
    magit-display-buffer-function 'magit-display-buffer-same-window-except-diff-v1)
@@ -1735,6 +1756,8 @@ directory, otherwise return nil."
 
 (use-package org
   :mode "\\.org'"
+  :hook
+  (org-mode . visual-line-mode)
   :init
   ;; set up org-mobile here as we may want to update after-init-hook
   (if (not (boundp 'org-directory))
@@ -2305,6 +2328,14 @@ one doesn't already exist.  Then restart org-mode to ensure this gets picked up.
 
 (use-package svg-lib)
 
+(use-package table                      ; built-in
+  :ensure nil
+  :config
+  ;; redraw cells as soon as Emacs is idle; the 0.2s default hides typing
+  ;; until a pause
+  (setq table-time-before-update 0
+        table-time-before-reformat 0))
+
 (use-package tex-site
   :ensure auctex                        ; tex-site.el comes from auctex
   :config
@@ -2436,7 +2467,11 @@ files.  This persists across sessions"
   (define-keymap :keymap vertico-map
     "C-M-n"   'vertico-next-group
     "C-M-p"   'vertico-previous-group)
-  (vertico-multiform-mode))
+  (vertico-multiform-mode)
+  ;; In file completion, list YYYY-MM-DD-prefixed names newest first: see
+  ;; lisp/my-completion-helpers.el.
+  (add-to-list 'vertico-multiform-categories
+               '(file (vertico-sort-function . jm-vertico-sort-dated-first))))
 
 (defun jm-show-display-fill-column-indicator-character-candidates ()
   "Insert some characters and associated info at point showing
@@ -2523,6 +2558,7 @@ candidates for display-fill-column-indicator-character."
   (visual-line-mode . visual-fill-column-for-vline)
   :custom
   (visual-fill-column-extra-text-width '(0 . 1))
+  (visual-fill-column-enable-sensible-window-split t)
   )
 
 (use-package warnings
@@ -2694,6 +2730,11 @@ candidates for display-fill-column-indicator-character."
 
   "<f8>"         'cycle-frame-maximized
   )
+
+;; Stop repeat-mode treating a bare left or right as another buffer switch
+;; after C-S-<left> or C-S-<right>.
+(put 'next-buffer 'repeat-map nil)
+(put 'previous-buffer 'repeat-map nil)
 
 ;;; START GLOBAL MODES AND LOAD DESKTOP
 (defun jm-enable-jit-lock-stealth ()
