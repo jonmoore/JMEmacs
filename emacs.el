@@ -1935,7 +1935,7 @@ directory, otherwise return nil."
                                  :empty-lines 1)
                                 ("m" "Manual Cookbook" entry (file ,(concat org-directory "/cookbook.org"))
                                  "* %^{Recipe title: }\n  :PROPERTIES:\n  :source-url:\n  :servings:\n  :prep-time:\n  :cook-time:\n  :ready-in:\n  :END:\n** Ingredients\n   %?\n** Directions\n\n")
-                                ("o" "Outlook messages to convert to task" entry (file "~/org/misc.org")
+                                ("o" "Outlook messages to convert to task" entry (file ,(concat org-directory "/misc.org"))
                                  "* TODO %^{task}\n%a\n:  From:    %:sender\n:  Subject: %:title\n\n %?\n  -----------"
                                  :jump-to-captured t :empty-lines-before 1)
                                 ("t" "Task" entry
