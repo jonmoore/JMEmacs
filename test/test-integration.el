@@ -646,6 +646,18 @@ and gamma has an unread reply."
          (agent-shell-hq-toggle))
        (mapc #'kill-buffer sessions))))
 
+(ert-deftest jm-int-agent-shell-hq-context-bands ()
+  "Context-use percentages get the face of the band they fall in."
+  (require 'agent-shell-hq)
+  (pcase-dolist (`(,percent . ,colour)
+                 '((0 . "#5fd787") (19.9 . "#5fd787") (20 . "#87b97d")
+                   (54 . "#af9b73") (69 . "#d77d69") (84 . "#ff5f5f")
+                   (85 . "#ff5f87") (120 . "#ff5f87")))
+    (should (equal (plist-get (jm-agent-shell-hq-context-face percent) :foreground)
+                   colour)))
+  (should (eq (plist-get (jm-agent-shell-hq-context-face 90) :weight) 'bold))
+  (should-not (plist-get (jm-agent-shell-hq-context-face 80) :weight)))
+
 (defun jm-test--hq-rows ()
   "The sidebar's entries: project roots and session buffer names."
   (mapcar (lambda (e) (if (plist-get e :buffer)
@@ -667,6 +679,9 @@ its keys move and focus sessions.  Closing it restores the windows."
       (let ((text (buffer-substring-no-properties (point-min) (point-max))))
         (should (string-search "  1 " text))
         (should (string-search "376k/1m · 3 turns · 12m · opus 5.5 · Default" text))
+        ;; 37.6% is in the 20-40 band.
+        (should (equal (get-text-property (1+ (string-search "376k/1m" text)) 'face)
+                       '(:foreground "#87b97d")))
         (should (string-match-p "gamma ●" text))
         (should-not (string-match-p "\\(alpha\\|beta\\) ●" text))
         (should (string-match-p "^ n/p navigate +R label all$" text))

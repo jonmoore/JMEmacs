@@ -88,12 +88,21 @@
   :prefix "jm-agent-shell-hq-")
 
 (defcustom jm-agent-shell-hq-context-colours
-  '((50 . success) (80 . warning) (100 . error))
+  '((0   . (:foreground "#5fd787"))
+    (20  . (:foreground "#87b97d"))
+    (40  . (:foreground "#af9b73"))
+    (55  . (:foreground "#d77d69"))
+    (70  . (:foreground "#ff5f5f"))
+    (85  . (:foreground "#ff5f87" :weight bold))
+    (100 . (:foreground "#ff5f87" :weight bold)))
   "Faces for the context used by a session, by percentage used.
-Each element is (PERCENT . FACE).  A percentage uses the FACE of the
-element with the smallest PERCENT at or above it, or of the element with
-the largest PERCENT if there is none."
-  :type '(alist :key-type number :value-type face))
+Each element is (PERCENT . FACE), where FACE is a face name or a list of
+face attributes.  A percentage uses the FACE of the element with the
+largest PERCENT at or below it, or of the element with the smallest
+PERCENT if there is none.  The default goes from green to red in even
+steps up to 70%, then bold pink from 85%."
+  :type '(alist :key-type number
+                :value-type (choice face (plist :tag "Face attributes"))))
 
 (defvar jm-agent-shell-hq-heading-functions nil
   "Functions called with no arguments after each render of the sidebar.
@@ -189,8 +198,8 @@ spaces, in list order.")
 (defun jm-agent-shell-hq-context-face (percent)
   "Return the face from `jm-agent-shell-hq-context-colours' for PERCENT."
   (let ((colours (sort (copy-sequence jm-agent-shell-hq-context-colours)
-                       (lambda (a b) (< (car a) (car b))))))
-    (cdr (or (seq-find (lambda (c) (<= percent (car c))) colours)
+                       (lambda (a b) (> (car a) (car b))))))
+    (cdr (or (seq-find (lambda (c) (>= percent (car c))) colours)
              (car (last colours))))))
 
 (defun jm-agent-shell-hq--model-name (name)
