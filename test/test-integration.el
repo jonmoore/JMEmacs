@@ -600,6 +600,38 @@ starting; ruff exits when that happens, and auto-restart looped."
            (signal (car err) (cdr err))))
       (jm-test--kill-project dir))))
 
+;;;; agent-shell helpers
+
+(ert-deftest jm-int-agent-shell-helpers ()
+  "Shell and viewport buffers wrap at `fill-column', C-c w toggles that,
+and viewports hide completion previews before switching modes."
+  (require 'agent-shell)
+  (dolist (hook '(agent-shell-mode-hook
+                  agent-shell-viewport-view-mode-hook
+                  agent-shell-viewport-edit-mode-hook))
+    (should (memq #'jm-agent-shell-wrap (default-value hook))))
+  (dolist (map (list agent-shell-mode-map
+                     agent-shell-viewport-view-mode-map
+                     agent-shell-viewport-edit-mode-map))
+    (should (eq (keymap-lookup map "C-c w") #'visual-fill-column-mode)))
+  (dolist (hook '(agent-shell-viewport-view-mode-hook
+                  agent-shell-viewport-edit-mode-hook))
+    (should (memq #'jm-agent-shell-viewport-hide-preview-on-mode-change
+                  (default-value hook))))
+  ;; The viewport modes need a live session, so run their hook functions
+  ;; in a text buffer.
+  (with-temp-buffer
+    (text-mode)
+    (jm-agent-shell-wrap)
+    (jm-agent-shell-viewport-hide-preview-on-mode-change)
+    (should visual-line-mode)
+    (should (bound-and-true-p visual-fill-column-mode))
+    (should (memq #'completion-preview-hide change-major-mode-hook))))
+
+(ert-deftest jm-int-calm-diff-theme ()
+  "jm-calm-diff is enabled on top of word-perfect."
+  (should (equal (seq-take custom-enabled-themes 2) '(jm-calm-diff word-perfect))))
+
 ;;;; agent-shell-hq
 
 (ert-deftest jm-int-agent-shell-hq-setup ()

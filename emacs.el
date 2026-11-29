@@ -446,7 +446,20 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
     "C-c o"   #'agent-shell-other-buffer)
   (define-keymap :keymap agent-shell-viewport-view-mode-map
     "C-c C-o" #'jm-agent-shell-follow-link-at-point
-    "C-c o"   #'agent-shell-other-buffer))
+    "C-c o"   #'agent-shell-other-buffer)
+  ;; Wrap at fill-column, and keep completion previews from being left
+  ;; behind: see lisp/jm-agent-shell-helpers.el.
+  (dolist (hook '(agent-shell-mode-hook
+                  agent-shell-viewport-view-mode-hook
+                  agent-shell-viewport-edit-mode-hook))
+    (add-hook hook #'jm-agent-shell-wrap))
+  (dolist (hook '(agent-shell-viewport-view-mode-hook
+                  agent-shell-viewport-edit-mode-hook))
+    (add-hook hook #'jm-agent-shell-viewport-hide-preview-on-mode-change))
+  (dolist (map (list agent-shell-mode-map
+                     agent-shell-viewport-view-mode-map
+                     agent-shell-viewport-edit-mode-map))
+    (keymap-set map "C-c w" #'visual-fill-column-mode)))
 
 (use-package agent-shell-hq             ; dashboard and peek for agent-shell sessions
   ;; Not on MELPA.  The repo has no release tags, so track its default
@@ -2506,6 +2519,8 @@ candidates for display-fill-column-indicator-character."
   ;;
   ;; Change display-fill-column-indicator-character to 73 (I) - This is adequate
   ;; with/without visual-fill-column-mode although a full "I" is displayed without.
+  :hook
+  (visual-line-mode . visual-fill-column-for-vline)
   :custom
   (visual-fill-column-extra-text-width '(0 . 1))
   )
