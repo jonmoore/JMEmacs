@@ -1732,6 +1732,62 @@ according to `headline-is-for-jira'."
 
 (use-package ob-restclient)
 
+(defvar jm-obsidian-vault nil
+  "Obsidian vault directory for `obsidian', or nil to not use it.
+Set it before loading this file, e.g. in ~/.emacs.d/init.el.")
+
+(use-package obsidian                   ; Obsidian vaults: jump, links, backlinks, tags
+  ;; Setting `obsidian-directory' signals an error if it doesn't exist.
+  :if (and jm-obsidian-vault (file-directory-p jm-obsidian-vault))
+  :after markdown-mode
+  :demand t
+  :custom
+  (obsidian-directory jm-obsidian-vault)
+  (obsidian-templates-directory "meta/templates")
+  (obsidian-include-hidden-files nil)
+  ;; obsidian.el only skips dot *files*, not files in dot directories.  A
+  ;; large agent-shell transcript there took a minute to index and froze Emacs.
+  (obsidian-excluded-directories
+   (mapcar (lambda (d) (expand-file-name d jm-obsidian-vault))
+           '("scripts/" ".github/" ".agent-shell/")))
+  (obsidian-create-unfound-files-in-inbox nil)
+  ;; Paths from the vault root; `jm-obsidian-relative-link' makes them relative.
+  (obsidian-links-use-vault-path t)
+  :bind (:map obsidian-mode-map
+              ("C-c C-l" . obsidian-insert-link)
+              ("C-c C-p" . obsidian-jump)
+              ("C-c C-b" . obsidian-backlink-jump)
+              ("C-c M-o" . jm-obsidian-menu))
+  :config
+  (defun jm-obsidian-relative-link (path)
+    "Return vault PATH relative to the current note.
+Keeps links as standard relative Markdown links, which work on GitHub
+and in any editor, rather than wikilinks or vault-root paths.  External links (containing a colon) are unchanged."
+    (if (or (string-search ":" path) (not buffer-file-name))
+        path
+      (file-relative-name (expand-file-name path obsidian-directory)
+                          (file-name-directory buffer-file-name))))
+  (advice-add 'obsidian-format-link :filter-return #'jm-obsidian-relative-link)
+  ;; Leaves out obsidian.el's wikilink, capture and daily-note commands, which
+  ;; don't suit vaults that use relative Markdown links and folders.
+  (require 'transient)
+  (transient-define-prefix jm-obsidian-menu ()
+    "Obsidian vault commands."
+    [["Find"
+      ("j" "Jump to note" obsidian-jump)
+      ("s" "Search notes" obsidian-search)
+      ("t" "Find tag" obsidian-find-tag)]
+     ["Links"
+      ("l" "Insert link" obsidian-insert-link)
+      ("f" "Follow link" obsidian-follow-link-at-point)
+      ("b" "Back to previous note" obsidian-jump-back)]
+     ["Backlinks"
+      ("B" "Jump to backlink" obsidian-backlink-jump)
+      ("p" "Toggle backlinks panel" obsidian-backlinks-mode)]
+     ["Vault"
+      ("r" "Rescan vault" obsidian-rescan-cache)]])
+  (global-obsidian-mode 1))
+
 (defun jm-sub-directory-if-present (parent-path sub-dir-path)
   "Return the path to SUB-DIR-PATH within PARENT-PATH if it is a
 directory, otherwise return nil."
