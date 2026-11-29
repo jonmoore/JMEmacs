@@ -77,9 +77,29 @@ jobs:
           echo "/Library/TeX/texbin" >> "$GITHUB_PATH"
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
+      # ripgrep from its own GitHub release, pinned by version and SHA-256
+      # (from the release's .sha256 file), like the third-party actions.
+      # Not Chocolatey: its community feed has had outages, and choco then
+      # reports success having installed nothing.  Dependabot doesn't
+      # update this; bump RG_VERSION and RG_SHA256 together.
       - name: Install tools (Windows)
         if: runner.os == 'Windows'
-        run: choco install ripgrep -y
+        shell: pwsh
+        env:
+          RG_VERSION: 16.0.0
+          RG_SHA256: f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931
+        run: |
+          $name = "ripgrep-$env:RG_VERSION-x86_64-pc-windows-msvc"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 10 `
+            -Uri "https://github.com/BurntSushi/ripgrep/releases/download/$env:RG_VERSION/$name.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
+          if ($hash -ne $env:RG_SHA256) { throw "ripgrep checksum mismatch: $hash" }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          $dir = Join-Path $env:RUNNER_TEMP $name
+          & (Join-Path $dir "rg.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "rg.exe didn't run" }
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
 
       # Python language servers for the integration test, from pixi
       # (conda-forge) as on the real machines.  Pinned to a commit SHA,
