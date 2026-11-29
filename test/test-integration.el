@@ -600,6 +600,135 @@ starting; ruff exits when that happens, and auto-restart looped."
            (signal (car err) (cdr err))))
       (jm-test--kill-project dir))))
 
+;;;; agent-shell-hq
+
+(ert-deftest jm-int-agent-shell-hq-setup ()
+  "Loading agent-shell-hq turns on jm-agent-shell-hq-mode and the label
+fix, and loading agent-shell turns on agent-shell-attention-mode."
+  (require 'agent-shell-hq)
+  (should (bound-and-true-p jm-agent-shell-hq-mode))
+  (should (advice-member-p #'jm-agent-shell-hq-label-capture-stderr 'agent-shell-hq-label))
+  (should (bound-and-true-p agent-shell-attention-mode)))
+
+(defmacro jm-test--with-hq-sessions (&rest body)
+  "Run BODY with three fake agent-shell sessions in two projects.
+alpha and beta are in p1, gamma in p2.  beta awaits a permission answer
+and gamma has an unread reply."
+  (declare (indent 0) (debug t))
+  `(let* ((sessions (mapcar #'get-buffer-create '("alpha" "beta" "gamma")))
+          (jm-agent-shell-hq--group-order nil)
+          (jm-agent-shell-hq--session-order nil))
+     (dolist (b sessions)
+       (with-current-buffer b
+         (setq-local agent-shell--state (agent-shell--make-state))))
+     (with-current-buffer (car sessions)
+       (let ((usage (map-elt agent-shell--state :usage)))
+         (map-put! usage :context-used 376000)
+         (map-put! usage :context-size 1000000))
+       (map-put! agent-shell--state :last-activity-time (time-subtract nil 750)))
+     (puthash (car sessions) 3 jm-agent-shell-hq--turns)
+     (unwind-protect
+         (cl-letf (((symbol-function 'agent-shell-buffers) (lambda () sessions))
+                   ((symbol-function 'agent-shell-hq-peek--grouped-buffers)
+                    (lambda ()
+                      (list (list "/p1/" "p1" (list (nth 0 sessions) (nth 1 sessions)))
+                            (list "/p2/" "p2" (list (nth 2 sessions))))))
+                   ((symbol-function 'agent-shell-hq-peek--buffer-state)
+                    (lambda (b) (if (eq b (nth 1 sessions)) 'blocked 'idle)))
+                   ((symbol-function 'agent-shell-hq-peek--origin-root) #'ignore)
+                   ((symbol-function 'agent-shell-get-model-name)
+                    (lambda (_) "opus 5.5 (1M context)"))
+                   ((symbol-function 'agent-shell-get-mode-name) (lambda (_) "Default"))
+                   ((symbol-function 'agent-shell-attention-unread-p)
+                    (lambda (b) (eq b (nth 2 sessions)))))
+           ,@body)
+       (when (get-buffer-window agent-shell-hq-toggle--sidebar-name)
+         (agent-shell-hq-toggle))
+       (mapc #'kill-buffer sessions))))
+
+(defun jm-test--hq-rows ()
+  "The sidebar's entries: project roots and session buffer names."
+  (mapcar (lambda (e) (if (plist-get e :buffer)
+                          (buffer-name (plist-get e :buffer))
+                        (plist-get e :root)))
+          agent-shell-hq-toggle--entries))
+
+(ert-deftest jm-int-agent-shell-hq-sidebar ()
+  "The sidebar shows numbered rows, status lines and unread markers, and
+its keys move and focus sessions.  Closing it restores the windows."
+  (require 'agent-shell-hq)
+  (jm-test--with-hq-sessions
+    (delete-other-windows)
+    (switch-to-buffer "*scratch*")
+    (split-window-right)
+    (agent-shell-hq-toggle)
+    (should-not (bound-and-true-p persp-mode))
+    (with-current-buffer agent-shell-hq-toggle--sidebar-name
+      (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+        (should (string-search "  1 " text))
+        (should (string-search "376k/1m · 3 turns · 12m · opus 5.5 · Default" text))
+        (should (string-match-p "gamma ●" text))
+        (should-not (string-match-p "\\(alpha\\|beta\\) ●" text))
+        (should (string-match-p "^ n/p navigate +R label all$" text))
+        (should (string-match-p "^ f focus " text)))
+      ;; 2 previews beta; u moves it above alpha.
+      (let ((last-command-event ?2))
+        (call-interactively #'jm-agent-shell-hq-preview-number))
+      (should (eq (window-buffer agent-shell-hq-toggle--main-window) (get-buffer "beta")))
+      (jm-agent-shell-hq-move-up)
+      (should (equal (jm-test--hq-rows) '("/p1/" "beta" "alpha" "/p2/" "gamma")))
+      (should (equal (buffer-name (agent-shell-hq-toggle--current-buffer)) "beta"))
+      ;; u on gamma, alone in p2, moves p2 above p1.
+      (let ((last-command-event ?3))
+        (call-interactively #'jm-agent-shell-hq-preview-number))
+      (jm-agent-shell-hq-move-up)
+      (should (equal (jm-test--hq-rows) '("/p2/" "gamma" "/p1/" "beta" "alpha")))
+      ;; f goes to beta (permission), then wraps to gamma (unread).
+      (jm-agent-shell-hq-focus-attention)
+      (should (equal (buffer-name (agent-shell-hq-toggle--current-buffer)) "beta"))
+      (jm-agent-shell-hq-focus-attention)
+      (should (equal (buffer-name (agent-shell-hq-toggle--current-buffer)) "gamma")))
+    ;; Previews still work after the main window is deleted.
+    (split-window agent-shell-hq-toggle--main-window)
+    (delete-window agent-shell-hq-toggle--main-window)
+    (with-current-buffer agent-shell-hq-toggle--sidebar-name
+      (jm-agent-shell-hq-move-down))
+    (agent-shell-hq-toggle--preview-current)
+    (should (window-live-p agent-shell-hq-toggle--main-window))
+    (agent-shell-hq-toggle)
+    (should-not (get-buffer-window agent-shell-hq-toggle--sidebar-name))
+    (should (= (length (window-list)) 2))))
+
+(ert-deftest jm-int-agent-shell-hq-sidebar-width ()
+  "The sidebar keeps its width when the frame is resized."
+  (require 'agent-shell-hq)
+  (let ((width (frame-width)))
+    (jm-test--with-hq-sessions
+      (unwind-protect
+          (progn
+            (agent-shell-hq-toggle)
+            (let ((win (get-buffer-window agent-shell-hq-toggle--sidebar-name)))
+              (should (= (window-total-width win) agent-shell-hq-toggle-sidebar-width))
+              (set-frame-width nil (* 2 width))
+              (should (= (window-total-width win) agent-shell-hq-toggle-sidebar-width))))
+        (set-frame-width nil width)))))
+
+(ert-deftest jm-int-agent-shell-hq-label-stderr ()
+  "The labelling command's stderr doesn't end up in the session title."
+  (require 'agent-shell-hq)
+  (let ((agent-shell-hq-label-command
+         '("sh" "-c" "echo some warning >&2; echo the title" "sh"))
+        (shell (get-buffer-create "jm-test-label"))
+        title)
+    (unwind-protect
+        (cl-letf (((symbol-function 'shell-maker-set-buffer-name)
+                   (lambda (_buffer new) (setq title new)))
+                  ((symbol-function 'agent-shell-hq-toggle-refresh) #'ignore))
+          (agent-shell-hq-label shell)
+          (should (jm-test--wait 10 (lambda () title)))
+          (should (equal title "the title")))
+      (kill-buffer shell))))
+
 (when noninteractive
   (ert-run-tests-batch-and-exit))
 

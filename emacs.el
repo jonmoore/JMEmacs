@@ -448,7 +448,19 @@ https://github.com/alphapapa/unpackaged.el#expand-all-options-documentation"
 (use-package agent-shell-hq             ; dashboard and peek for agent-shell sessions
   ;; Not on MELPA.  The repo has no release tags, so track its default
   ;; branch rather than the :vc default of the latest release.
-  :vc (:url "https://github.com/SreenivasVRao/agent-shell-hq" :rev :newest))
+  :vc (:url "https://github.com/SreenivasVRao/agent-shell-hq" :rev :newest)
+  :config
+  ;; Extensions to the sidebar: see lisp/jm-agent-shell-hq.el.
+  (require 'jm-agent-shell-hq)
+  (advice-add 'agent-shell-hq-label :around #'jm-agent-shell-hq-label-capture-stderr)
+  (jm-agent-shell-hq-mode 1))
+
+(use-package agent-shell-attention      ; track unread replies and permission prompts
+  ;; jm-agent-shell-hq marks unread sessions using it.
+  :after agent-shell
+  :demand t
+  :config
+  (agent-shell-attention-mode 1))
 
 (use-package align                      ; built-in
   :custom
