@@ -1814,6 +1814,18 @@ directory, otherwise return nil."
   (setq org-mobile-directory
         (jm-sub-directory-if-present (jm-dropbox-directory) "/Apps/MobileOrg"))
 
+  ;; Personal planning repo (inbox, projects, areas), when checked out.
+  ;; Its check-in log isn't included: it has no tasks.
+  (defvar jm-life-directory "~/git/jonmoore/life/"
+    "The life repo; its inbox, projects and areas join the agenda.")
+  (defun jm-life-agenda-files ()
+    "Return the life repo's agenda files and directories that exist."
+    (let ((root (expand-file-name jm-life-directory)))
+      (and (file-directory-p root)
+           (seq-filter #'file-exists-p
+                       (mapcar (lambda (f) (expand-file-name f root))
+                               '("inbox.org" "projects" "areas"))))))
+
   (define-prefix-command 'org-babel-tangled-map)  ;; for use in tangled files
 
   (define-prefix-command 'org-mode-timer-clock-map nil "org-mode timer map")
@@ -1916,7 +1928,7 @@ directory, otherwise return nil."
                                         ((org-agenda-start-day "-14d")
                                          (org-agenda-span 28)
                                          (org-agenda-prefix-format '((agenda . " %1c %?-12t %s"))))))))
-        org-agenda-files (or org-agenda-files (list org-directory))
+        org-agenda-files (or org-agenda-files (cons org-directory (jm-life-agenda-files)))
         org-agenda-prefix-format '((agenda . " %i %-18:c%-12,t%-13s")
                                    (todo . " %i %-15c")
                                    (tags . " %i %-15c")
@@ -1940,7 +1952,11 @@ directory, otherwise return nil."
                                  :jump-to-captured t :empty-lines-before 1)
                                 ("t" "Task" entry
                                  (file+headline "" "Tasks")
-                                 "* TODO %?\n  %u\n  %a"))
+                                 "* TODO %?\n  %u\n  %a")
+                                ("l" "Life inbox" entry
+                                 (file ,(expand-file-name "inbox.org" jm-life-directory))
+                                 "* TODO %?\n  %U\n  %a"
+                                 :empty-lines-before 1))
         org-checkbox-hierarchical-statistics nil
         org-clock-persist t
         org-clock-in-resume t
