@@ -1501,6 +1501,10 @@ On remote machines `magit-remote-git-executable' is used instead."
     :group 'magit-process
     :type 'string)
 
+  ;; Repos offered by C-u C-x g and M-x magit-list-repositories: everything at
+  ;; ~/git/<owner>/<repo>.
+  (setq magit-repository-directories '(("~/git" . 2)))
+
   (require 'magit-repo-sorting)
   (magit-repo-sorting-enable))
 
